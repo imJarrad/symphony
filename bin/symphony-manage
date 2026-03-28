@@ -1,0 +1,278 @@
+#!/bin/zsh
+set -euo pipefail
+
+ROOT="$HOME/symphony/orchestration"
+TEMPLATES_DIR="$ROOT/templates"
+GENERATED_DIR="$ROOT/generated"
+LOGS_DIR="$ROOT/logs"
+RUN_DIR="$ROOT/run"
+ENV_FILE="$ROOT/symphony.env"
+USER_DOMAIN="gui/$(id -u)"
+ACK_FLAG="--i-understand-that-this-will-be-running-without-the-usual-guardrails"
+
+if [[ -f "$ENV_FILE" ]]; then
+  source "$ENV_FILE"
+fi
+
+if [[ -x "/Applications/Codex.app/Contents/Resources/codex" ]]; then
+  export PATH="/Applications/Codex.app/Contents/Resources:$PATH"
+fi
+
+usage() {
+  cat <<'EOF'
+Usage:
+  symphony-manage start <socratic|coth|coth-video>
+  symphony-manage stop <socratic|coth|coth-video>
+  symphony-manage status [<socratic|coth|coth-video>]
+  symphony-manage start-all
+  symphony-manage stop-all
+  symphony-manage run <socratic|coth|coth-video>
+EOF
+}
+
+is_missing_setting() {
+  [[ -z "${1:-}" || "${1:-}" == "replace-me" ]]
+}
+
+require_instance() {
+  case "${1:-}" in
+    socratic|coth|coth-video) ;;
+    *)
+      echo "Unknown repo key: ${1:-}" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+}
+
+instance_template() {
+  case "$1" in
+    socratic) echo "$TEMPLATES_DIR/socratic.WORKFLOW.md" ;;
+    coth) echo "$TEMPLATES_DIR/coth.WORKFLOW.md" ;;
+    coth-video) echo "$TEMPLATES_DIR/coth-video.WORKFLOW.md" ;;
+  esac
+}
+
+instance_generated() {
+  echo "$GENERATED_DIR/$1.WORKFLOW.md"
+}
+
+instance_logs_dir() {
+  echo "$LOGS_DIR/$1"
+}
+
+instance_port() {
+  case "$1" in
+    socratic) echo "4311" ;;
+    coth) echo "4312" ;;
+    coth-video) echo "4313" ;;
+  esac
+}
+
+dashboard_enabled() {
+  [[ "${SYMPHONY_ENABLE_DASHBOARD:-0}" == "1" ]]
+}
+
+instance_slug() {
+  case "$1" in
+    socratic) echo "${SYMPHONY_SOCRATIC_PROJECT_SLUG:-}" ;;
+    coth) echo "${SYMPHONY_COTH_PROJECT_SLUG:-}" ;;
+    coth-video) echo "${SYMPHONY_COTH_VIDEO_PROJECT_SLUG:-}" ;;
+  esac
+}
+
+instance_slug_var() {
+  case "$1" in
+    socratic) echo "SYMPHONY_SOCRATIC_PROJECT_SLUG" ;;
+    coth) echo "SYMPHONY_COTH_PROJECT_SLUG" ;;
+    coth-video) echo "SYMPHONY_COTH_VIDEO_PROJECT_SLUG" ;;
+  esac
+}
+
+instance_label() {
+  case "$1" in
+    socratic) echo "com.jarrad.symphony.socratic" ;;
+    coth) echo "com.jarrad.symphony.coth" ;;
+    coth-video) echo "com.jarrad.symphony.coth-video" ;;
+  esac
+}
+
+instance_plist() {
+  echo "$HOME/Library/LaunchAgents/$(instance_label "$1").plist"
+}
+
+render_workflow() {
+  local instance="$1"
+  local template generated project_slug
+  template="$(instance_template "$instance")"
+  generated="$(instance_generated "$instance")"
+  project_slug="$(instance_slug "$instance")"
+
+  if is_missing_setting "${LINEAR_API_KEY:-}"; then
+    echo "Missing LINEAR_API_KEY. Set it in the shell or $ENV_FILE" >&2
+    exit 1
+  fi
+
+  if is_missing_setting "$project_slug"; then
+    echo "Missing $(instance_slug_var "$instance"). Set it in the shell or $ENV_FILE" >&2
+    exit 1
+  fi
+
+  mkdir -p "$GENERATED_DIR"
+  sed "s|__PROJECT_SLUG__|$project_slug|g" "$template" > "$generated"
+}
+
+service_loaded() {
+  /bin/launchctl print "$USER_DOMAIN/$(instance_label "$1")" >/dev/null 2>&1
+}
+
+start_instance() {
+  local instance="$1"
+  local logs_dir plist label
+  logs_dir="$(instance_logs_dir "$instance")"
+  plist="$(instance_plist "$instance")"
+  label="$(instance_label "$instance")"
+
+  render_workflow "$instance"
+  mkdir -p "$logs_dir" "$RUN_DIR"
+
+  if [[ ! -f "$plist" ]]; then
+    echo "LaunchAgent plist is missing: $plist" >&2
+    exit 1
+  fi
+
+  /bin/launchctl bootout "$USER_DOMAIN" "$plist" >/dev/null 2>&1 || true
+  /bin/launchctl bootstrap "$USER_DOMAIN" "$plist"
+  /bin/launchctl kickstart -k "$USER_DOMAIN/$label" >/dev/null 2>&1 || true
+
+  if service_loaded "$instance"; then
+    echo "Started $instance via launchd"
+  else
+    echo "Failed to start $instance. Check $logs_dir/launchd.err.log" >&2
+    exit 1
+  fi
+}
+
+stop_instance() {
+  local instance="$1"
+  local plist
+  plist="$(instance_plist "$instance")"
+
+  if service_loaded "$instance"; then
+    /bin/launchctl bootout "$USER_DOMAIN" "$plist"
+    echo "Stopped $instance"
+  else
+    echo "$instance not loaded"
+  fi
+}
+
+status_instance() {
+  local instance="$1"
+  local logs_dir port slug_var slug label print_output state pid last_exit
+  logs_dir="$(instance_logs_dir "$instance")"
+  port="$(instance_port "$instance")"
+  slug_var="$(instance_slug_var "$instance")"
+  slug="$(instance_slug "$instance")"
+  label="$(instance_label "$instance")"
+
+  if service_loaded "$instance"; then
+    print_output="$(/bin/launchctl print "$USER_DOMAIN/$label" 2>/dev/null || true)"
+    state="$(printf '%s\n' "$print_output" | sed -n 's/^[[:space:]]*state = //p' | head -1)"
+    pid="$(printf '%s\n' "$print_output" | sed -n 's/^[[:space:]]*pid = //p' | head -1)"
+    last_exit="$(printf '%s\n' "$print_output" | sed -n 's/^[[:space:]]*last exit code = //p' | head -1)"
+
+    echo "$instance: loaded"
+    if [[ -n "$state" ]]; then
+      echo "  state: $state"
+    fi
+    if [[ -n "$pid" ]]; then
+      echo "  pid: $pid"
+    fi
+    if [[ -n "$last_exit" ]]; then
+      echo "  last exit code: $last_exit"
+    fi
+  else
+    echo "$instance: stopped"
+  fi
+
+  echo "  label: $label"
+  if dashboard_enabled; then
+    echo "  dashboard: http://localhost:$port"
+  else
+    echo "  dashboard: disabled"
+  fi
+  echo "  launchd stdout: $logs_dir/launchd.out.log"
+  echo "  launchd stderr: $logs_dir/launchd.err.log"
+  echo "  symphony logs: $logs_dir"
+  echo "  project slug var: $slug_var"
+  if is_missing_setting "$slug"; then
+    echo "  project slug value: <unset>"
+  else
+    echo "  project slug value: $slug"
+  fi
+}
+
+start_all() {
+  start_instance socratic
+  start_instance coth
+  start_instance coth-video
+}
+
+stop_all() {
+  stop_instance socratic
+  stop_instance coth
+  stop_instance coth-video
+}
+
+run_instance() {
+  local instance="$1"
+  local logs_dir generated port
+  logs_dir="$(instance_logs_dir "$instance")"
+  generated="$(instance_generated "$instance")"
+  port="$(instance_port "$instance")"
+
+  render_workflow "$instance"
+  mkdir -p "$logs_dir" "$RUN_DIR"
+
+  if dashboard_enabled; then
+    exec /opt/homebrew/bin/symphony "$ACK_FLAG" --logs-root "$logs_dir" --port "$port" "$generated"
+  else
+    exec /opt/homebrew/bin/symphony "$ACK_FLAG" --logs-root "$logs_dir" "$generated"
+  fi
+}
+
+action="${1:-}"
+case "$action" in
+  start)
+    require_instance "${2:-}"
+    start_instance "$2"
+    ;;
+  stop)
+    require_instance "${2:-}"
+    stop_instance "$2"
+    ;;
+  status)
+    if [[ -n "${2:-}" ]]; then
+      require_instance "$2"
+      status_instance "$2"
+    else
+      status_instance socratic
+      status_instance coth
+      status_instance coth-video
+    fi
+    ;;
+  start-all)
+    start_all
+    ;;
+  stop-all)
+    stop_all
+    ;;
+  run)
+    require_instance "${2:-}"
+    run_instance "$2"
+    ;;
+  *)
+    usage >&2
+    exit 1
+    ;;
+esac

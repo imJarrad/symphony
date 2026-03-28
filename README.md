@@ -34,6 +34,20 @@ help with the setup:
 > Set up Symphony for my repository based on
 > https://github.com/openai/symphony/blob/main/elixir/README.md
 
+## Local orchestration on this Mac
+
+This clone also contains a local multi-repo orchestration layer for running
+Symphony against:
+
+- `socratic-app`
+- `compliments-on-the-house`
+- `compliments-on-the-house-video-automation`
+
+The machine-specific launchd/background setup lives in
+[orchestration/README.md](orchestration/README.md). It is configured for
+background-only execution with the web dashboard disabled by default so it does
+not open browser windows or interrupt the kiosk session.
+
 ---
 
 ## License
