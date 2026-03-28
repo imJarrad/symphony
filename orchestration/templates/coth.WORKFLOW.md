@@ -22,6 +22,12 @@ workspace:
 hooks:
   after_create: |
     git clone --depth 1 https://github.com/imJarrad/compliments-on-the-house.git .
+    rsync -a \
+      --exclude '.git' \
+      --exclude '.codex' \
+      --exclude 'node_modules' \
+      --exclude '.next' \
+      "$HOME/compliments-on-the-house/" ./
   before_run: |
     if [ -d .git ]; then
       git fetch origin --prune || true
@@ -89,9 +95,10 @@ Honor these repo expectations:
 
 ## Execution contract
 
-- Before substantive code edits, inspect git state and use the freshly fetched `origin` refs.
+- Before substantive code edits, inspect git state and use the refs already prepared by the workspace hooks.
 - Start new work from the latest appropriate remote base branch rather than stale local state.
 - If resuming an existing issue workspace, reconcile it with the latest relevant remote base before implementation when safe.
+- Do not run `git fetch` or `git pull` from inside Codex when the sandbox denies Git metadata writes; record the limitation in the workpad and continue from the current workspace refs.
 - Start by determining ticket state and move `Todo` to `In Progress` before implementation.
 - Maintain a single persistent Linear comment titled `## Codex Workpad`.
 - Reconcile the workpad before new work and keep plan, acceptance criteria, and validation current.
