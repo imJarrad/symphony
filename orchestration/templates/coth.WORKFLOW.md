@@ -22,16 +22,15 @@ workspace:
 hooks:
   after_create: |
     git clone --depth 1 https://github.com/imJarrad/compliments-on-the-house.git .
-    rsync -a \
-      --exclude '.git' \
-      --exclude '.codex' \
-      --exclude 'node_modules' \
-      --exclude '.next' \
-      "$HOME/compliments-on-the-house/" ./
+    rsync -a "$HOME/compliments-on-the-house/AGENTS.md" ./
+    rsync -a "$HOME/compliments-on-the-house/ARCHITECTURE.md" ./
+    rsync -a "$HOME/compliments-on-the-house/WORKFLOW.md" ./
+    rsync -a --delete --exclude '.DS_Store' "$HOME/compliments-on-the-house/docs/" ./docs/
   before_run: |
     if [ -d .git ]; then
       git fetch origin --prune || true
     fi
+  timeout_ms: 180000
 agent:
   max_concurrent_agents: 1
   max_turns: 20

@@ -21,10 +21,10 @@ Design choices:
   natively resolve `tracker.project_slug` from env vars.
 - Each repo workflow runs `git fetch origin --prune` in a `before_run` hook so
   the local workspace sees the latest remote refs before an agent turn starts.
-- The `coth` workflow additionally overlays the local
-  `~/compliments-on-the-house` working tree into new workspaces so unattended
-  runs inherit the current local docs and planning state instead of an older
-  remote-only snapshot.
+- The `coth` workflow additionally overlays the canonical local repo docs
+  (`AGENTS.md`, `ARCHITECTURE.md`, `WORKFLOW.md`, and `docs/`) into new
+  workspaces so unattended runs inherit the current local planning/context
+  instead of an older remote-only snapshot.
 
 ## First-Time Setup
 
