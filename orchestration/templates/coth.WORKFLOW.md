@@ -7,6 +7,7 @@ tracker:
   active_states:
     - Todo
     - In Progress
+    - In Review
     - Merging
     - Rework
   terminal_states:
@@ -21,15 +22,14 @@ workspace:
   root: ~/code/symphony-workspaces/compliments-on-the-house
 hooks:
   after_create: |
-    git clone --depth 1 https://github.com/imJarrad/compliments-on-the-house.git .
-    rsync -a "$HOME/compliments-on-the-house/AGENTS.md" ./
-    rsync -a "$HOME/compliments-on-the-house/ARCHITECTURE.md" ./
-    rsync -a "$HOME/compliments-on-the-house/WORKFLOW.md" ./
-    rsync -a --delete --exclude '.DS_Store' "$HOME/compliments-on-the-house/docs/" ./docs/
+    "$HOME/symphony/orchestration/scripts/coth_stack.py" bootstrap-workspace --workspace "$PWD"
   before_run: |
     if [ -d .git ]; then
       git fetch origin --prune || true
+      git status --short --branch || true
     fi
+  after_run: |
+    "$HOME/symphony/orchestration/scripts/coth_stack.py" promote-if-human-review --workspace "$PWD"
   timeout_ms: 180000
 agent:
   max_concurrent_agents: 1
@@ -95,8 +95,9 @@ Honor these repo expectations:
 ## Execution contract
 
 - Before substantive code edits, inspect git state and use the refs already prepared by the workspace hooks.
-- Start new work from the latest appropriate remote base branch rather than stale local state.
-- If resuming an existing issue workspace, reconcile it with the latest relevant remote base before implementation when safe.
+- This COTH queue runs in stacked-delivery mode. New workspaces already include the current promoted stack for the queue.
+- Start from the branch already prepared in the workspace. Do not reset or rebase onto `origin/main` unless the ticket explicitly requires it.
+- If resuming an existing issue workspace, reconcile it with the latest relevant stack or remote base when safe without discarding already-promoted queue work.
 - Do not run `git fetch` or `git pull` from inside Codex when the sandbox denies Git metadata writes; record the limitation in the workpad and continue from the current workspace refs.
 - Start by determining ticket state and move `Todo` to `In Progress` before implementation.
 - Maintain a single persistent Linear comment titled `## Codex Workpad`.

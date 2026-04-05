@@ -19,9 +19,13 @@ Design choices:
 - `LINEAR_API_KEY` stays outside committed files.
 - Linear project slugs are rendered from local env because Symphony does not
   natively resolve `tracker.project_slug` from env vars.
-- Each repo workflow runs `git fetch origin --prune` in a `before_run` hook so
-  the local workspace sees the latest remote refs before an agent turn starts.
-- The `coth` workflow additionally overlays the canonical local repo docs
+- Each repo workflow owns its own workspace bootstrap rules.
+- The `coth` workflow seeds new workspaces from a dedicated local rolling stack
+  source at `~/code/symphony-sources/compliments-on-the-house-stack`.
+- That COTH stack is refreshed against the current GitHub `staging` branch
+  before bootstrap, while preserving any local stack-only commits that were
+  already promoted for downstream tickets.
+- The `coth` workflow also overlays the canonical local repo docs
   (`AGENTS.md`, `ARCHITECTURE.md`, `WORKFLOW.md`, and `docs/`) into new
   workspaces so unattended runs inherit the current local planning/context
   instead of an older remote-only snapshot.
@@ -90,6 +94,7 @@ These URLs only exist when `SYMPHONY_ENABLE_DASHBOARD=1`.
 ## Paths
 
 - Templates: [templates](./templates)
+- Orchestration scripts: [scripts](./scripts)
 - Generated workflows: `./generated`
 - Logs: `./logs`
 - PID files: `./run`
